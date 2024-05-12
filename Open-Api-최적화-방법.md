@@ -40,11 +40,114 @@ https://open.neis.go.kr/portal/data/service/selectServicePage.do?page=1&rows=10&
 
 ## DB findBy~In, saveAll  
 
+
 ### 기존 코드  
+```
+@Service
+class TimetableAppender(
+    private val subjectRepository: SubjectRepository,
+    private val timetableRepository: TimetableRepository
+) {
+
+    fun addSubjectAndTimetable(timetables: List<TimetableInfoProvider.TimetableRequest>) {
+        timetables.forEach {
+            val existSubject = subjectRepository.findByClassroomAndNameAndSemester(
+                it.classroom,
+                it.name,
+                it.semester
+            )
+            if (existSubject == null && it.name != null) {
+                val subject = Subject(
+                    it.classroom,
+                    it.name,
+                    it.semester
+                )
+                subjectRepository.save(subject)
+            }
+        }
+        timetables.forEach {
+            if (it.name != null) {
+                val subject = subjectRepository.findByClassroomAndNameAndSemester(
+                    it.classroom,
+                    it.name,
+                    it.semester
+                )
+                val timetable = Timetable(
+                    subject,
+                    it.day,
+                    it.time
+                )
+                timetableRepository.save(timetable)
+            }
+        }
+    }
+}  
+```
+이 당시에는 반을 10개씩 가져오고,  
+each마다 select 쿼리 2번 insert 쿼리 2번씩 나가므로 DB에서 조회하고 값을 넣는데 들어가는 시간이 많이 소요된다.  
+이 당시 each가 반 단위로 시간표를 조회하였으므로 대략 16,611개의 반 * 4개의 쿼리 (66,444번)이므로 상당한 시간이 소요됨을 예상할 수 있다. 
+실제로 이렇게 코드를 짰을 때 튜플 16만개를 저장하는데 16분 정도의 시간이 소요되었다.  
 
 ### batch 단위로 한번에 조회하고 한번에 저장하기  
+```
+@Service
+class TimetableAppender(
+    private val classroomRepository: ClassroomRepository,
+    private val subjectRepository: SubjectRepository,
+    private val timetableRepository: TimetableRepository
+) {
 
+    fun addSubjectAndTimetable(timetables: List<TimetableInfoProvider.TimetableRequest>) {
+        val existClassroom = classroomRepository.findBySchoolIn(timetables.map { it.school })
 
+        val subjectList = mutableListOf<Subject>()
+        val timetableList = mutableListOf<Timetable>()
+
+        val existingSubject = subjectRepository.findByClassroomIn(existClassroom)
+        subjectList.addAll(existingSubject)
+
+        timetables.forEach {
+            val classroom = existClassroom.find { room ->
+                room.school.id == it.school.id && room.grade == Grade.convert(it.grade) && room.className == it.className
+            }
+
+            val existSubject = subjectList.find { subject ->
+                subject.classroom.id == classroom?.id && subject.name == it.name && subject.semester == it.semester
+            }
+
+            if (existSubject == null && it.name != null && classroom !=null) {
+                val subject = Subject(
+                    classroom = classroom,
+                    name = it.name,
+                    semester = it.semester
+                )
+                subjectList.add(subject)
+
+                val timetable = Timetable(
+                    subject = subject,
+                    day = it.day,
+                    time = it.time
+                )
+                timetableList.add(timetable)
+            } else if (it.name != null) {
+
+                val timetable = Timetable(
+                    subject = existSubject,
+                    day = it.day,
+                    time = it.time
+                )
+                timetableList.add(timetable)
+            }
+        }
+        subjectRepository.saveAll(subjectList)
+        timetableRepository.saveAll(timetableList)
+    }
+}
+```
+최적화를 하기 위해서 우선 배치의 단위부터 바꿔보았다. 기존의 10개의 반에서 100개의 학교로 한번에 불러오는 범위를 매우 크게 바꿨다.  
+그 학교의 반을 한번에 불러오고 과목을 조회하여 select하는 쿼리를 2번으로 최소화하고, 불러온 값에서 각각의 반과 시간표를 찾는 방식으로 바꾸면, 한 번의 쿼리로 그 안의 개체를 검색할 수 있으므로 데이터베이스에 대한 접근이 줄어 시간을 효과적으로 감소 할 수 있었다.  
+이후에 값을 넣는 방식에서도 매번 값을 DB에 넣는 것이 아닌 List에 담아두고, 배치 단위가 끝나면 한번에 save하여 하나의 트랜잭션 단위에서 처리되고 한번에 호출로 대량의 데이터가 처리되므로 효과적으로 시간을 단축시킬 수 있도록 하였다.  
+실제로 이 방식으로 기존의 튜플 16만개를 저장하는데 16분에서 1분으로 큰 폭으로 시간을 단축할 수 있게 되었다.
 ## webClient 동기식 -> 비동기식  
 
 ### 기존 코드  
