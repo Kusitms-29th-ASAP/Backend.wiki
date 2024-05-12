@@ -264,6 +264,9 @@ class TimetableOpenApiClient(
 기존 webclient를 사용할 때는 api의 응답을 block()을 통해 기다린 후 다음 api를 호출하는 방식으로 진행했다. 하지만 block()은 이름에서부터 알 수 있듯이 api 요청이 오기까지 대기한다. 이는 많은 api 요청이 발생하는 상황에서 매우 비효율적인 방법이다.
 
 그래서 이를 Reactor의 mono와 flux를 통해서 해결했다.(간단하게 말하면 mono와 flux는 비동기전용 optional과 collection으로 생각하면 된다.)
+
+Reactor를 이용하면 각 api 요청을 non-blocking, 비동기적으로 처리할 수 있게 된다. 따라서 일정 수의 api 호출을 동시에 진행하여 성능상의 이점을 누릴 수 있는 것이다.
+
 우선 각 api의 응답 결과는 list 형태로 반환되기 때문에 Mono<List<TimetableInfoProvider.TimetableResponse>>로 변환이 된다. 그 다음에 flatMapMany()를 통해서 Flux<TimetableInfoProvider.TimetableResponse>의 형태로 변환했다.
 
 이를 batch size 만큼 반복하여 List<Flux<TimetableInfoProvider.TimetableResponse>>로 가져왔다. 이때 List<Flux<TimetableInfoProvider.TimetableResponse>>를 하나의 Flux<TimetableInfoProvider.TimetableResponse>로 만들기 위해 merge를 사용했다.
