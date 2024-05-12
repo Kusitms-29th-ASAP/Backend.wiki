@@ -276,11 +276,11 @@ Reactor를 이용하면 각 api 요청을 non-blocking, 비동기적으로 처�
 결과적으로 앞선 최적화 과정을 통해서 100개의 API 요청을 550ms 내외로 처리할 수 있었다.
 
 ```
-2024-05-13T02:03:25.018+09:00  INFO 87372 --- [   scheduling-1] c.a.a.c.o.t.TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 1594
-2024-05-13T02:03:31.466+09:00  INFO 87372 --- [   scheduling-1] c.a.a.c.o.t.TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 560
-2024-05-13T02:03:37.746+09:00  INFO 87372 --- [   scheduling-1] c.a.a.c.o.t.TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 600
-2024-05-13T02:03:44.017+09:00  INFO 87372 --- [   scheduling-1] c.a.a.c.o.t.TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 618
-2024-05-13T02:03:48.485+09:00  INFO 87372 --- [   scheduling-1] c.a.a.c.o.t.TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 519
-2024-05-13T02:03:52.893+09:00  INFO 87372 --- [   scheduling-1] c.a.a.c.o.t.TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 606
-2024-05-13T02:03:57.480+09:00  INFO 87372 --- [   scheduling-1] c.a.a.c.o.t.TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 119
+TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 1594
+TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 560
+TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 600
+TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 618
+TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 519
+TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 606
+TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 119
 ```
