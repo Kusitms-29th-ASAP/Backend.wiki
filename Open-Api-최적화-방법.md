@@ -269,11 +269,11 @@ Reactor를 이용하면 각 api 요청을 non-blocking, 비동기적으로 처�
 
 우선 각 api의 응답 결과는 list 형태로 반환되기 때문에 Mono<List<TimetableInfoProvider.TimetableResponse>>로 변환이 된다. 그 다음에 flatMapMany()를 통해서 Flux<TimetableInfoProvider.TimetableResponse>의 형태로 변환했다.
 
-이를 batch size 만큼 반복하여 List<Flux<TimetableInfoProvider.TimetableResponse>>로 가져왔다. 이때 List<Flux<TimetableInfoProvider.TimetableResponse>>를 하나의 Flux<TimetableInfoProvider.TimetableResponse>로 만들기 위해 merge를 사용했다.
+이를 batch size 만큼 반복하여 List<Flux<TimetableInfoProvider.TimetableResponse>>로 가져오며, List<Flux<TimetableInfoProvider.TimetableResponse>>를 하나의 Flux<TimetableInfoProvider.TimetableResponse>로 만들기 위해 merge를 사용했다. merge의 경우 여러 Flux를 하나의 Flux, 즉 하나의 흐름을 만들어준다.
 
-근데 위 코드에서 buffer가 명시되어 있다. 이는 기본 설정으로 webclient가 처리할 수 있는 최대 connection이 1000개 이기 떄문에 1000개 단위로 flux를 처리하기 위함이다.
+추가로 위 코드에서 buffer가 명시되어 있다. 이는 기본 설정으로 webclient가 처리할 수 있는 최대 connection이 1000개 이기 떄문에 1000개 단위로 flux를 처리하기 위함이다.
 
-앞선 최적화 과정을 통해서 100개의 API 요청을 550ms 내외로 처리할 수 있었다.
+결과적으로 앞선 최적화 과정을 통해서 100개의 API 요청을 550ms 내외로 처리할 수 있었다.
 
 ```
 2024-05-13T02:03:25.018+09:00  INFO 87372 --- [   scheduling-1] c.a.a.c.o.t.TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 1594
