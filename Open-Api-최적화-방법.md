@@ -144,14 +144,120 @@ class TimetableAppender(
     }
 }
 ```
-최적화를 하기 위해서 우선 배치의 단위부터 바꿔보았다. 기존의 10개의 반에서 100개의 학교로 한번에 불러오는 범위를 매우 크게 바꿨다.  
+최적화를 하기 위해서 우선 배치의 단위부터 바꿔보았다. 기존의 10개의 반에서 100개의 학교로 한번에 불러오는 범위를 매우 크게 바꿨다. 
+   
 그 학교의 반을 한번에 불러오고 과목을 조회하여 select하는 쿼리를 2번으로 최소화하고, 불러온 값에서 각각의 반과 시간표를 찾는 방식으로 바꾸면, 한 번의 쿼리로 그 안의 개체를 검색할 수 있으므로 데이터베이스에 대한 접근이 줄어 시간을 효과적으로 감소 할 수 있었다.  
+  
 이후에 값을 넣는 방식에서도 매번 값을 DB에 넣는 것이 아닌 List에 담아두고, 배치 단위가 끝나면 한번에 save하여 하나의 트랜잭션 단위에서 처리되고 한번에 호출로 대량의 데이터가 처리되므로 효과적으로 시간을 단축시킬 수 있도록 하였다.  
-실제로 이 방식으로 기존의 튜플 16만개를 저장하는데 16분에서 1분으로 큰 폭으로 시간을 단축할 수 있게 되었다.
+  
+실제로 이 방식으로 기존의 튜플 16만개를 저장하는데 16분에서 1분으로 큰 폭으로 시간을 단축할 수 있게 되었다.  
+  
 ## webClient 동기식 -> 비동기식  
 
-### 기존 코드  
-
+### 기존 코드 
+``` 
+@Component
+class TimetableOpenApiClient(
+    private val schoolRepository: SchoolRepository,
+    private val objectMapper: ObjectMapper
+) : TimetableInfoProvider {
+    override fun retrieveTimetableInfo(batchSize: Int, pageNumber: Int): TimetableInfoProvider.TimetableDataContainer {
+        val pageable = PageRequest.of(pageNumber, batchSize)
+        val schools = schoolRepository.findAll(pageable)
+        val hasNext = schools.hasNext()
+        val timetableInfoList = schools.map { school ->
+            val apiUrl = "https://open.neis.go.kr/hub/elsTimetable"
+            val timetableInfoResult = WebClient.create(apiUrl).get()
+                .uri { uriBuilder: UriBuilder ->
+                    uriBuilder
+                        .queryParam("KEY", "32e897d4054342b19fd68dfb1b9ba621")
+                        .queryParam("ATPT_OFCDC_SC_CODE", school.eduOfficeCode)
+                        .queryParam("SD_SCHUL_CODE", school.schoolCode)
+                        .queryParam("AY", Year.now())
+                        .queryParam("TI_FROM_YMD", 20240507)
+                        .queryParam("TI_TO_YMD", 20240507)
+                        .queryParam("pSize",1000)
+                        .queryParam("Type", "json")
+                        .build()
+                }
+                .retrieve()
+                .bodyToMono(String::class.java)
+                .map {
+                    objectMapper.readValue(it, TimetableOpenApiResponse::class.java)
+                }
+                .block()
+            timetableInfoResult?.elsTimetable?.flatMap { timetableInfo ->
+                timetableInfo.row?.map {
+                    it.toTimetableInfo(school)
+                } ?: emptyList()
+            } ?: emptyList()
+        }.flatten()
+        return TimetableInfoProvider.TimetableDataContainer(
+            timetableInfo = timetableInfoList,
+            hasNext = hasNext
+        )
+    }
+}
+```
+기존에는 학교 마다 대략 180개(6개 학년 * 6개 반 * 5교시)의 list를 불러오고, 100개의 학교를 가져왔다.  
+즉 18,000개의 list를 불러오는 방식을 block단위로 가져오고 이를 리스트로 넘겨주는데 동기식으로 구성하여서 이를 가져오는데 걸리는 n초동안 꼼짝 없이 기달려야하는 방식으로 구성되어있었다.  
 ### async 코드  
+```
+@Component
+class TimetableOpenApiClient(
+    private val schoolRepository: SchoolRepository,
+    private val objectMapper: ObjectMapper
+) : TimetableInfoProvider {
+    override fun retrieveTimetableInfo(batchSize: Int, pageNumber: Int): TimetableInfoProvider.TimetableDataContainer {
+        val pageable = PageRequest.of(pageNumber, batchSize)
+        val schools = schoolRepository.findAll(pageable)
+        val hasNext = schools.hasNext()
+        val timetableFluxes = schools.content.map { school ->
+            getTimetableResponse(school)
+        }
+        val timetableInfoList = mutableListOf<TimetableInfoProvider.TimetableResponse>()
+        Flux.merge(timetableFluxes)
+            .buffer(1000)
+            .flatMap {
+                Flux.fromIterable(it)
+                    .doOnNext(timetableInfoList::add)
+                    .then()
+            }.blockLast()
+
+        return TimetableInfoProvider.TimetableDataContainer(
+            timetableInfo = timetableInfoList,
+            hasNext = hasNext
+        )
+    }
+
+    private fun getTimetableResponse(school: School): Flux<TimetableInfoProvider.TimetableResponse> {
+        val apiUrl = "https://open.neis.go.kr/hub/elsTimetable"
+        return WebClient.create(apiUrl).get()
+            .uri { uriBuilder: UriBuilder ->
+                uriBuilder
+                    .queryParam("KEY", "32e897d4054342b19fd68dfb1b9ba621")
+                    .queryParam("ATPT_OFCDC_SC_CODE", school.eduOfficeCode)
+                    .queryParam("SD_SCHUL_CODE", school.schoolCode)
+                    .queryParam("AY", Year.now())
+                    .queryParam("TI_FROM_YMD", 20240507)
+                    .queryParam("TI_TO_YMD", 20240507)
+                    .queryParam("pSize", 1000)
+                    .queryParam("Type", "json")
+                    .build()
+            }
+            .retrieve()
+            .bodyToMono(String::class.java)
+            .map {
+                val timetableOpenApiResponse = objectMapper.readValue(it, TimetableOpenApiResponse::class.java)
+                timetableOpenApiResponse?.elsTimetable?.flatMap { timetableInfo ->
+                    timetableInfo.row?.map {
+                        it.toTimetableInfo(school)
+                    } ?: emptyList()
+                } ?: emptyList()
+            }
+            .flatMapMany { Flux.fromIterable(it) }
+    }
+}
+```
 
 
