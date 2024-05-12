@@ -201,6 +201,7 @@ class TimetableOpenApiClient(
 ```
 기존에는 학교 마다 대략 180개(6개 학년 * 6개 반 * 5교시)의 list를 불러오고, 100개의 학교를 가져왔다.  
 즉 18,000개의 list를 불러오는 방식을 block단위로 가져오고 이를 리스트로 넘겨주는데 동기식으로 구성하여서 이를 가져오는데 걸리는 n초동안 꼼짝 없이 기달려야하는 방식으로 구성되어있었다.  
+
 ### async 코드  
 ```
 @Component
@@ -260,4 +261,23 @@ class TimetableOpenApiClient(
 }
 ```
 
+기존 webclient를 사용할 때는 api의 응답을 block()을 통해 기다린 후 다음 api를 호출하는 방식으로 진행했다. 하지만 block()은 이름에서부터 알 수 있듯이 api 요청이 오기까지 대기한다. 이는 많은 api 요청이 발생하는 상황에서 매우 비효율적인 방법이다.
 
+그래서 이를 Reactor의 mono와 flux를 통해서 해결했다.(간단하게 말하면 mono와 flux는 비동기전용 optional과 collection으로 생각하면 된다.)
+우선 각 api의 응답 결과는 list 형태로 반환되기 때문에 Mono<List<TimetableInfoProvider.TimetableResponse>>로 변환이 된다. 그 다음에 flatMapMany()를 통해서 Flux<TimetableInfoProvider.TimetableResponse>의 형태로 변환했다.
+
+이를 batch size 만큼 반복하여 List<Flux<TimetableInfoProvider.TimetableResponse>>로 가져왔다. 이때 List<Flux<TimetableInfoProvider.TimetableResponse>>를 하나의 Flux<TimetableInfoProvider.TimetableResponse>로 만들기 위해 merge를 사용했다.
+
+근데 위 코드에서 buffer가 명시되어 있다. 이는 기본 설정으로 webclient가 처리할 수 있는 최대 connection이 1000개 이기 떄문에 1000개 단위로 flux를 처리하기 위함이다.
+
+앞선 최적화 과정을 통해서 100개의 API 요청을 550ms 내외로 처리할 수 있었다.
+
+```
+2024-05-13T02:03:25.018+09:00  INFO 87372 --- [   scheduling-1] c.a.a.c.o.t.TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 1594
+2024-05-13T02:03:31.466+09:00  INFO 87372 --- [   scheduling-1] c.a.a.c.o.t.TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 560
+2024-05-13T02:03:37.746+09:00  INFO 87372 --- [   scheduling-1] c.a.a.c.o.t.TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 600
+2024-05-13T02:03:44.017+09:00  INFO 87372 --- [   scheduling-1] c.a.a.c.o.t.TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 618
+2024-05-13T02:03:48.485+09:00  INFO 87372 --- [   scheduling-1] c.a.a.c.o.t.TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 519
+2024-05-13T02:03:52.893+09:00  INFO 87372 --- [   scheduling-1] c.a.a.c.o.t.TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 606
+2024-05-13T02:03:57.480+09:00  INFO 87372 --- [   scheduling-1] c.a.a.c.o.t.TimetableOpenApiClient       : retrieveTimetableInfo end, elapsed time: 119
+```
