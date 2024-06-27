@@ -23,23 +23,6 @@ https://open.neis.go.kr/portal/data/service/selectServicePage.do?page=1&rows=10&
 시간표의 경우 임시 시간표, 공휴일, 학교 재량휴업일 등을 고려하기위해 1주일에 한번,  
 급식의 경우 1달에 한번 openapi에서 정보를 불러오고 DB에 저장하였다.
 
-### 기존 코드  
-
-### schedular를 적용한 코드  
-
-
-## batch 사용
-### 기존 코드  
-
-### batch를 적용한 코드  
-
-
-## cache 사용
-### 기존 코드  
-
-### cache를 적용한 코드  
-
-
 ## DB findBy~In, saveAll  
 
 
